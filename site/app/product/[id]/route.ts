@@ -7,10 +7,11 @@ import { loadGenres, loadMakers, isIndexableProduct } from '../../../lib/lpData'
 import { fetchActressProfile } from '../../../lib/actressProfile';
 import { edgeLookup, edgeStore } from '../../../lib/edgeCache';
 import { readShardProduct } from '../../../lib/productShard';
-import { readLpCards, lpMaxPer } from '../../../lib/lpCache';
-import { buildIntroHtml } from '../../../lib/productIntro';
-import { xFollowHtml, setXFollow, xGenreOfProduct } from '../../../lib/xFollow';
+import { readLpCards } from '../../../lib/lpCache';
+import { setXFollow, xGenreOfProduct } from '../../../lib/xFollow';
 import { fillById, carouselCardHtml, productCardsHtml, type Product } from '../../../lib/landingPage';
+import { searchCode } from '../../../lib/productCode';
+import { splitCast } from '../../../lib/castSplit';
 
 export const dynamic = 'force-dynamic';
 
@@ -97,6 +98,9 @@ function isoJst(v: string): string {
 
 function injectSEOMeta(html: string, product: Record<string, unknown> | null, id: string, actressImageUrl: string | null, preferPackage = false): string {
     const displayId = id.toUpperCase();
+    // 題名には検索される形（SSIS-260）を使う。内部表記（SSIS00260）は品番欄と構造化データに残す
+    const code = searchCode(id);
+    const titleId = code ?? displayId;
 
     // 女優名フィルタ適用
     const actresses = product
@@ -127,11 +131,11 @@ function injectSEOMeta(html: string, product: Record<string, unknown> | null, id
         : '';
     const titleHead = [titlePart, actShort].filter(Boolean).join(' ');
     const seoTitle = titleHead
-        ? `${titleHead} ${displayId} | AVランキング`
-        : `${displayId} | AVランキング`;
+        ? `${titleHead} ${titleId} | AVランキング`
+        : `${titleId} | AVランキング`;
 
-    // Description: 130字以内(作品名を先頭に、空要素は除外)
-    const descParts = [title.slice(0, 80)];
+    // Description: 130字以内(品番・作品名を先頭に、空要素は除外)
+    const descParts = [`${titleId} ${title.slice(0, 80)}`.trim()];
     if (actresses) descParts.push(`出演: ${actresses.split(',').slice(0, 5).join(', ')}`);
     if (maker)     descParts.push(`制作: ${maker}`);
     if (saleDate)  descParts.push(`配信: ${saleDate}${releaseDate ? `（発売: ${releaseDate}）` : ''}`);
@@ -154,6 +158,7 @@ function injectSEOMeta(html: string, product: Record<string, unknown> | null, id
         name: title || displayId,
         description: desc,
     };
+    if (code && code !== displayId) jsonLd.alternateName = [code, displayId];
     if (imgUrl)    jsonLd.image = imgUrl; // パッケージ画像（検索エンジン向け）
     const published = isoJst(releaseDate && dayOf(releaseDate) < dayOf(saleDate) ? releaseDate : saleDate);
     if (published) jsonLd.datePublished = published;
@@ -180,23 +185,6 @@ function injectSEOMeta(html: string, product: Record<string, unknown> | null, id
 
     // 既存の<title>タグをメタブロック全体に差し替え
     return html.replace(/<title>[^<]*<\/title>/, metaBlock);
-}
-
-/**
- * 出演者欄の生の値を「実在女優」と「素人名義（年齢・職業入りの通称）」に分ける。
- * 表示用の filterActresses は素人作品で通称を落とすので、名義を出すには生の値から拾い直す。
- * seesaawiki で本人が特定された作品は「ひなこ 24歳 広告代理店, 瀬戸ひなこ」の形で入っている。
- */
-function splitCast(product: Record<string, unknown>): { real: string[]; alias: string[] } {
-    const raw = String(product.actresses || '');
-    const filtered = filterActresses(raw || null, String(product.genres || '') || null, String(product.maker || '') || null) || '';
-    const real = filtered.split(',').map(s => s.trim()).filter(Boolean);
-    const strip = (s: string) => s.replace(/（[^）]*）|\([^)]*\)/g, '').trim();
-    const realSet = new Set(real.map(strip));
-    const alias = raw.replace(/（[^）]*）/g, m => m.replace(/[,、]/g, ' '))
-        .split(/[,、]/).map(s => s.trim())
-        .filter(s => s && !/^[＊*\-]+$/.test(s) && !realSet.has(strip(s)));
-    return { real, alias: alias.slice(0, 3) };
 }
 
 /**
@@ -234,27 +222,21 @@ async function relatedCards(product: Record<string, unknown>, id: string, real: 
 async function injectProductLinks(html: string, product: Record<string, unknown> | null, id: string, isMobile: boolean): Promise<string> {
     if (!product) return html;
     const { real, alias } = splitCast(product);
-    const [genres, makers, rel, leadProfile] = await Promise.all([
+    const [genres, makers, rel] = await Promise.all([
         loadGenres(), loadMakers(), relatedCards(product, id, real),
-        real[0] ? fetchActressProfile(real[0]).catch(() => null) : null,
     ]);
     const related = rel.related;
 
-    // 作品の見どころ（独自の本文）。モバイルは購入ボタンの下、PCは左カラムの末尾。
-    const intro = buildIntroHtml({
-        id, product, cast: real, leadProfile,
-        leadWorks: rel.leadWorks, seriesWorks: rel.seriesWorks, lpMax: lpMaxPer('actress'),
-    }, isMobile).replace(/<\/section>$/, () => `<div class="mt-4">${xFollowHtml(xGenreOfProduct(product, real.length))}</div></section>`);
-    if (intro) {
-        html = isMobile
-            ? html.replace('<!-- 7. Review Section -->', () => `${intro}\n<!-- 7. Review Section -->`)
-            : html.replace(/(<\/section>\s*)(<\/div>\s*<!-- Right Column: Actress Profiles -->)/, (_m, a: string, b: string) => `${a}${intro}\n${b}`);
-    }
     const gset = new Set(genres.map(g => g.name));
     const mset = new Set(makers.map(m => m.name));
     const chip = (href: string, label: string) =>
         `<a class="inline-flex items-center rounded-full border border-slate-200 dark:border-slate-700 px-3 py-1 text-xs hover:border-primary hover:text-primary transition-colors" href="${href}">${escHtml(label)}</a>`;
     const actressLink = (n: string) => `<a class="text-primary hover:underline" href="/actress/${encodeURIComponent(n)}">${escHtml(n)}</a>`;
+
+    // 品番欄はサーバ側で「SSIS-260（SSIS00260）」まで埋める（クライアントは空のときだけ書く）
+    const code = searchCode(id);
+    const idCell = code && code !== id.toUpperCase() ? `${code}（${id.toUpperCase()}）` : id.toUpperCase();
+    html = html.replace(/(<(dd|span) id="pd-code"[^>]*>)[\s\S]*?(<\/\2>)/, (_m, open, _t, close) => `${open}${escHtml(idCell)}${close}`);
 
     // 出演者欄（実在女優は女優ページへのリンク、素人名義は併記）
     if (real.length || alias.length) {
@@ -280,7 +262,7 @@ async function injectProductLinks(html: string, product: Record<string, unknown>
     if (label && label !== maker && mset.has(label)) links.push(chip(`/maker/${encodeURIComponent(label)}`, label));
     // 出演者の一文（JS 実行後も残る本文テキスト）。「品番 女優」「素人名義 誰」の検索に当てる。
     const castLine = real.length
-        ? `<p class="text-xs leading-relaxed text-slate-600 dark:text-slate-300 mb-3">この作品の出演者は${real.map(actressLink).join('、')}`
+        ? `<p class="text-xs leading-relaxed text-slate-600 dark:text-slate-300 mb-3">${code ? `${escHtml(code)} の` : 'この作品の'}出演者は${real.map(actressLink).join('、')}`
           + `${alias.length ? `（${escHtml(alias.join('、'))} 名義）` : ''}です。</p>`
         : '';
     if (!links.length && !castLine) return html;

@@ -324,13 +324,15 @@ async function genGenresCache() {
     const bad = (g) => !g || g.length < 2 || g.length > 20 || /\d{4}年|\d+歳|[【】\[\]]/.test(g) || g === '----' || BLOCK.has(g);
     const accumulate = (rows) => {
         for (const r of rows) {
-            const cnt = Number(r.cnt || 0);
+            const cnt = Number(r.cnt ?? 1); // rowid 読みは1行=1作品（cnt 列が無い）
             for (const g of String(r.genres || '').split(/[,、]+/)) { const t = g.trim(); if (!bad(t)) counts.set(t, (counts.get(t) || 0) + cnt); }
         }
     };
-    const SQL = `SELECT genres, COUNT(*) cnt FROM products WHERE genres IS NOT NULL AND genres != '' AND COALESCE(duration_min, 0) != 1 GROUP BY genres ORDER BY genres`;
-    accumulate(await fetchAllPaged(mgs, SQL));
-    for (const shard of fanza.shards) accumulate(await fetchAllPaged(shard, SQL));
+    // GROUP BY を OFFSET でページングすると1ページごとに全表を集計し直す（2026-10-22 実測: 14ページで 247万行＝
+    // その日の読取の44%）。rowid のキーセットで genres 列を1回だけ読み、数えるのはこちらでやる（約50万行）。
+    const WHERE = `genres IS NOT NULL AND genres != '' AND COALESCE(duration_min, 0) != 1`;
+    accumulate(await fetchAllByRowid(mgs, 'genres', WHERE));
+    for (const shard of fanza.shards) accumulate(await fetchAllByRowid(shard, 'genres', WHERE));
     const list = [...counts.entries()].filter(([, c]) => c >= 100).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
     console.log(`  ジャンル ${list.length}件(count>=100)`);
     return list;

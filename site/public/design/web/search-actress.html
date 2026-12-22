@@ -850,8 +850,23 @@ if(grid){
       +(img?'<img alt="" class="w-full h-full object-cover object-right block group-hover:scale-105 transition duration-500" src="'+img+'"/>':'')
       +badge+'</div>'
       +'<div class="p-3 flex flex-col flex-1"><h3 class="text-[12px] font-bold line-clamp-2 mb-1 leading-tight h-8 group-hover:text-blue-600 transition">'+t+'</h3>'
+      +(castMode==='alias'&&aliasName(p)?'<p class="text-[10px] text-gray-500 line-clamp-1">'+esc(aliasName(p))+'</p>':'')
       +'<p class="text-[10px] text-gray-400">'+dt+'</p></div></article>';
   }
+  // 「女優名義／素人名義」の切り替え。素人名義の作品があるときだけ route がボタン(#cast-mode-tabs)と
+  // window.__ALIAS_WORKS__（{小文字の品番: 作中の名前}）を入れる。一覧APIは整形済みの名前しか返さないので
+  // どれが素人名義かはこの表で見分ける。件数は実際に取れた一覧で数え直す（表より一覧が少ないことがある）。
+  var ALIAS=window.__ALIAS_WORKS__||null, castMode='real', lastItems=[];
+  function isAlias(p){return !!ALIAS&&Object.prototype.hasOwnProperty.call(ALIAS,String(p.product_id||'').toLowerCase());}
+  function aliasName(p){return isAlias(p)?ALIAS[String(p.product_id||'').toLowerCase()]:'';}
+  window.setCastMode=function(m){
+    castMode=m;
+    document.querySelectorAll('[data-cast-mode]').forEach(function(b){
+      var on=b.getAttribute('data-cast-mode')===m;
+      ['bg-primary','text-white','border-primary'].forEach(function(c){b.classList.toggle(c,on);});
+    });
+    if(lastItems.length)show(lastItems); // 一覧の取得前に押されたら、取得後の show() が今のモードで描く
+  };
   function renderChunk(){
     if(rendered>=allItems.length)return;
     var next=allItems.slice(rendered,rendered+CHUNK);
@@ -861,6 +876,15 @@ if(grid){
   // 並び順の切り替え（新着順が既定）。並び順ごとに1回だけ取得して覚えておく。
   var byOrder={}, observing=false, countEl=document.getElementById('act-count');
   function show(items){
+    lastItems=items;
+    if(ALIAS){
+      var na=items.filter(isAlias).length, tabs=document.getElementById('cast-mode-tabs');
+      var ab=tabs&&tabs.querySelector('[data-cast-mode="alias"]');
+      if(ab)ab.textContent='素人名義（'+na+'）';
+      if(tabs)tabs.style.display=na?'':'none';
+      if(!na)castMode='real';
+      items=items.filter(function(p){return (castMode==='alias')===isAlias(p);});
+    }
     allItems=items; rendered=0; grid.innerHTML='';
     if(countEl)countEl.textContent=items.length+' 作品';
     renderChunk();

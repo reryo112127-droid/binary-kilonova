@@ -127,6 +127,19 @@ export function rowCardHtml(p: Product, rank: number): string {
         + `</div><div class="flex-1 min-w-0"><p class="text-xs font-bold line-clamp-2">${esc(p.title)}</p>${cardMetaHtml(p)}</div></a>`;
 }
 
+// 女優ランキング行の SSR カード。/ranking/actress は生HTMLに女優へのリンクが0本で、
+// Bing からの一番の入口なのに中身の無いページとして読まれていた（2026-10-22 実測）。
+export type RankedActress = { name?: string; image_url?: string; work_count?: number | null };
+export function actressRowHtml(a: RankedActress, rank: number): string {
+    const name = String(a.name || '');
+    const img = String(a.image_url || '');
+    return `<a class="flex items-center gap-3 rounded-lg p-2" href="/actress/${encodeURIComponent(name)}">`
+        + `<span class="w-8 text-center text-sm font-bold text-slate-400 shrink-0">${rank}</span>`
+        + `<div class="w-12 h-12 shrink-0 overflow-hidden rounded-full bg-slate-200">`
+        + (img ? `<img class="w-full h-full object-cover object-top block" src="${esc(img)}" alt="${esc(name)}" loading="lazy"/>` : '')
+        + `</div><p class="flex-1 min-w-0 text-xs font-bold truncate">${esc(name)}</p></a>`;
+}
+
 // #products-grid の中身を SSR カードに差し替える(対応する </div> を深さカウントで特定)
 export function replaceGridInner(html: string, inner: string): string {
     return fillById(html, 'products-grid', inner);

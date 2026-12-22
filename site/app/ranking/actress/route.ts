@@ -3,6 +3,8 @@ import { readHtml } from '../../../lib/readHtml';
 import { injectMobileLayout, injectWebLayout } from '../../../lib/injectLayout';
 import { injectHubSeo, replaceH1 } from '../../../lib/pageMeta';
 import { edgeLookup, edgeStore } from '../../../lib/edgeCache';
+import { ssrFetchActressRanking, injectSsrScript } from '../../../lib/ssrFetch';
+import { fillById, actressRowHtml, type RankedActress } from '../../../lib/landingPage';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,6 +83,21 @@ export async function GET(request: NextRequest) {
 })();
 </script>\n</body>`);
         }
+        // 一覧の中身をサーバ側で埋める（/ranking と同じやり方。クライアントは innerHTML で描き直す）。
+        // フィルタ付きはクライアントが条件つきで取り直すので、SSR データは渡さず枠だけ埋める。
+        try {
+            const actresses = await ssrFetchActressRanking(30) as RankedActress[];
+            const rows = actresses.map((a, i) => actressRowHtml(a, i + 1)).join('');
+            if (isMobile) {
+                if (!filterHeight && !filterCup && !filterAge) html = injectSsrScript(html, '__SSR_ACTRESS_RANKING_DATA__', actresses);
+                html = fillById(html, 'actress-list', rows);
+            } else {
+                html = fillById(html, 'actress-grid', rows);
+            }
+        } catch (e) {
+            console.error('SSR actress ranking fetch failed:', e);
+        }
+
         const resp = new NextResponse(html, {
             headers: {
                 'Content-Type': 'text/html; charset=utf-8',

@@ -480,7 +480,7 @@ var _sampleImgs = [];
         var gns = (p.genres||'').split(',').slice(0,6).map(function(s){return s.trim();}).filter(Boolean);
         gnEl.innerHTML = gns.length ? linkedItems(gns,'genre') : '-';
       }
-      set('pd-code', (p.product_id||'').toUpperCase());
+      var pc=document.getElementById('pd-code'); if(!pc||!pc.textContent.trim()) set('pd-code', (p.product_id||'').toUpperCase()); // サーバが「SSIS-260（SSIS00260）」を入れていれば残す
       set('pd-duration', (p.duration_min && p.duration_min > 1) ? p.duration_min+'分' : '-');
       if (p.series_name) {
         var srEl = document.getElementById('pd-series');

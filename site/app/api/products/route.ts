@@ -797,8 +797,15 @@ export async function GET(request: NextRequest) {
                     if (qLooksLikeId) {
                         const cands = mgsIdCandidates(q);
                         // 索引で候補を作れたら主キーの点引き。索引が読めないときだけ全走査のLIKE。
+                        // 形が「数字＋英字＋数字」でない入力（FC2-PPV-123・T15-013 など）も、索引があるなら
+                        // LIKE に落とさない（2026-10-22 実測: 1回 62,079行 × 21回/12h ＝ その日の読取の23%）。
+                        // 数字始まりなら前方一致の範囲引き、それ以外は品番一致なし（FTS 側の結果だけ）。
                         if (cands) idList.push(...cands);
-                        else { idConds.push('product_id LIKE ?'); idArgs.push(`%${q}%`); }
+                        else if (!shortNameIndex?.mgsIdPrefixes) { idConds.push('product_id LIKE ?'); idArgs.push(`%${q}%`); }
+                        else if (/^\d/.test(q)) {
+                            const range = idPrefixRange(q, true);
+                            if (range) { idConds.push('(product_id >= ? AND product_id < ?)'); idArgs.push(range[0], range[1]); }
+                        }
                     }
                 } else if (qIsAscii) {
                     const range = idPrefixRange(q, false);

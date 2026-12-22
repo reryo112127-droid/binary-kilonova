@@ -52,6 +52,29 @@ function collectCoStars(products: Product[], self: string): string[] {
 const pagePath = (base: string, p: number) => (p > 0 ? `${base}?page=${p}` : base);
 
 /**
+ * 素人名義（作中の名前）で出ている作品。MGS の素人作品は「ゆい 22歳 OL, 永原ゆい」のように
+ * 役名と本名が同じ欄に入っているが、一覧 API とカードは整形済みの名前しか返さないので、
+ * 女優名義の作品と見分けがつかなかった。scripts/build_amateur_alias_index.mjs が生の値から焼いた
+ * 索引（{女優名: [[品番, 役名], ...]}）を引き、一覧の「女優名義／素人名義」の切り替えに渡す。
+ */
+async function amateurAliasWorks(name: string, aliases: string[]): Promise<Record<string, string>> {
+    const index = await readStaticCacheAsync<Record<string, [string, string][]>>('amateur_alias_index.json').catch(() => null);
+    const out: Record<string, string> = {};
+    if (!index) return out;
+    for (const n of [name, ...aliases]) {
+        for (const [id, alias] of index[n] ?? []) out[id.toLowerCase()] ??= alias;
+    }
+    return out;
+}
+
+// 一覧の上の切り替えボタン。押すと window.setCastMode（テンプレの一覧描画）が絞り込む
+function castModeTabs(aliasCount: number): string {
+    const btn = (mode: string, label: string, on: boolean) =>
+        `<button type="button" data-cast-mode="${mode}" onclick="window.setCastMode&&window.setCastMode('${mode}')" class="rounded-full px-4 py-1.5 text-xs font-bold border ${on ? 'bg-primary text-white border-primary' : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}">${label}</button>`;
+    return `<div id="cast-mode-tabs" class="flex gap-2 px-4 pt-3 pb-1">${btn('real', '女優名義', true)}${btn('alias', `素人名義（${aliasCount}）`, false)}</div>`;
+}
+
+/**
  * 出演作品を **静的キャッシュ優先** で取る（2026-09-11）。
  * 従来は毎回 /api/products 経由で D1 を読んでおり、女優ページのクロールがそのまま
  * D1 の日次読取枠を消費していた（ASSETS の静的JSONは D1 枠を消費しない）。
@@ -113,6 +136,7 @@ export async function GET(
         // 作品0件(=中身が空)は 200の薄いHTMLだとGoogleが「ソフト404」と判定するため404を返す。
         if (products.length === 0) return new NextResponse('Not found', { status: 404 });
         const coStars = collectCoStars(products, actressName);
+        const aliasWorks = await amateurAliasWorks(actressName, profile?.aliases ?? []);
         // サイトマップ掲載外（作品3件以下で新人でもない等）は noindex,follow。リンクはたどらせる。
         const noindex = !!indexable && !indexable.has(actressName);
 
@@ -180,7 +204,9 @@ export async function GET(
         html = html.replace(/<title>[^<]*<\/title>/, metaBlock);
 
         // プロフィール表＋固有intro文をグリッド直前に挿入(索引テキスト)
-        const profileBlock = profileHtml(actressName, profile, esc);
+        // 画面上のプロフィールはページ上部（クライアントが /api/actress から描く）と重複するので隠す。
+        // 生HTMLには残す（上部は JS 描画で、検索エンジンが読めるプロフィールはこちらだけのため）
+        const profileBlock = profileHtml(actressName, profile, esc).replace('<section class="', '<section class="hidden ');
         // プロフィール表を出せたときは同じ内容をintroに繰り返さない
         const introFacts = profileBlock ? '' : profileSummary(profile);
         const intro = profileBlock
@@ -188,7 +214,11 @@ export async function GET(
             + `${esc(actressName)}の出演AV作品を人気順に表示しています。${esc(introFacts)}`
             + `サンプル動画・両プラットフォームの最安値・共演女優を確認できます。`
             + `</p></section>`;
-        html = html.replace(/<div[^>]*id="products-grid"[^>]*>/, m => intro + m);
+        // 素人名義の作品があれば「女優名義／素人名義」の切り替えを出す（無ければ従来どおり1つの一覧）
+        const aliasCount = Object.keys(aliasWorks).length;
+        const tabs = aliasCount ? castModeTabs(aliasCount) : '';
+        html = html.replace(/<div[^>]*id="products-grid"[^>]*>/, m => intro + tabs + m);
+        if (aliasCount) html = html.replace('</head>', `<script>window.__ALIAS_WORKS__=${JSON.stringify(aliasWorks).replace(/</g, '\\u003c')};</script>\n</head>`);
 
         // SSR作品カードをグリッドへ(クライアントの埋め込みローダが上書きするが、生HTMLには残り索引に効く)
         if (products.length) html = replaceGridInner(html, productCardsHtml(products));

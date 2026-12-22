@@ -1205,25 +1205,25 @@ fetch('/api/ranking/actress?limit=30&fromDate=2026-01-01&toDate=2026-12-31').the
     podRow.innerHTML=ORDER.map(function(pi,i){
       var c=POD_CFG[i];var a=items[pi]||{};
       var img=a.image_url||'';var name=esc(a.name||'');var an=encodeURIComponent(a.name||'');
-      return '<div class="flex flex-col items-center group '+c.wrap+' cursor-pointer" onclick="location.href=\'/actress/'+an+'\'">'
+      return '<a href="/actress/'+an+'" class="flex flex-col items-center group '+c.wrap+' cursor-pointer">'
         +'<div class="relative mb-6"><div class="'+c.imgSz+' '+c.border+' overflow-hidden shadow-2xl relative z-10">'
         +(img?'<img class="w-full h-full object-cover" src="'+img+'"/>':'<div class="w-full h-full bg-slate-200"></div>')
         +'</div><div class="absolute -top-4 -right-2 '+c.cls+' text-slate-800 w-10 h-10 rounded-full flex items-center justify-center font-bold shadow-lg border-2 border-white z-20">'+c.rank+'</div></div>'
         +'<div class="w-full '+c.cls+' '+c.podH+' rounded-t-2xl flex flex-col items-center justify-start p-3 shadow-2xl">'
         +'<span class="font-bold text-sm text-slate-900 text-center line-clamp-1 mt-3">'+name+'</span>'
         +'<span class="text-[10px] font-black uppercase tracking-widest text-slate-700/60 mt-1">'+c.label+'</span>'
-        +'</div></div>';
+        +'</div></a>';
     }).join('');
   }
   if(grid&&items.length>3){
     grid.innerHTML=items.slice(3).map(function(a,i){
       var rank=i+4;var img=a.image_url||'';var name=esc(a.name||'');var an=encodeURIComponent(a.name||'');
-      return '<div class="bg-white dark:bg-slate-800 p-2 sm:p-3 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 flex items-center gap-3 hover:shadow-md transition-all hover:border-primary/30 relative group cursor-pointer" onclick="location.href=\'/actress/'+an+'\'">'
+      return '<a href="/actress/'+an+'" class="bg-white dark:bg-slate-800 p-2 sm:p-3 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 flex items-center gap-3 hover:shadow-md transition-all hover:border-primary/30 relative group cursor-pointer">'
         +'<div class="relative shrink-0"><div class="w-12 h-12 rounded-lg overflow-hidden bg-slate-100">'
         +(img?'<img class="w-full h-full object-cover" src="'+img+'"/>':'<span class="material-symbols-outlined text-slate-300 flex items-center justify-center w-full h-full text-2xl">account_circle</span>')
         +'</div><span class="absolute -top-2 -left-2 bg-slate-900 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-md shadow-sm">'+rank+'</span></div>'
         +'<div class="flex-1 min-w-0 pr-8"><h3 class="font-bold text-xs sm:text-sm truncate">'+name+'</h3></div>'
-        +'</div>';
+        +'</a>';
     }).join('');
   }
 }).catch(function(){});
